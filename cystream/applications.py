@@ -3,9 +3,7 @@
 from typing import Optional
 
 import discord
-from cynthia.utils.auth import OwnerGroup
-from cynthia.utils.ipc import IPCError
-from cynthia.utils.streamcfg import (
+from cycapture.streamcfg import (
     CV_FPS,
     FPS_CHOICES,
     RESOLUTIONS,
@@ -14,6 +12,8 @@ from cynthia.utils.streamcfg import (
     height_names,
     setting,
 )
+from cynthia.utils.auth import OwnerGroup
+from cynthia.utils.ipc import IPCError
 from discord import app_commands
 
 FPS_OPTIONS = [app_commands.Choice(name=f"{f} fps", value=f) for f in FPS_CHOICES]

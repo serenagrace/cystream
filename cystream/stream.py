@@ -13,13 +13,14 @@ from pathlib import Path
 
 import cv2
 from cycapture.frames import AUDIO_BYTES_PER_SEC
+from cycapture.streamcfg import CV_FPS, parse_fps, parse_height, setting, size_for
 from cynthia.daemons.service import ServiceDaemon
 from cynthia.utils.ipc import IPCError
-from cynthia.utils.streamcfg import CV_FPS, parse_fps, parse_height, setting, size_for
 from cynthia.utils.version import display_version
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 
+from .access_log import access_log
 from .homepage import register_homepage_api
 from .overlay import OBS_SYNC_MAX_DELAY_MS, overlay_delay_ms
 
@@ -646,8 +647,8 @@ def create_router(context):
         context.drive,
         context.namespace,
         context.uns,
-        context.ring,
-        context.audio_ring,
+        context.resources.get("cycapture.video"),
+        context.resources.get("cycapture.audio"),
         max(0, int(config.get("stream_delay_ms", DEFAULT_VIDEO_DELAY_MS))),
         context.env.get("TWITCH_CHANNEL", None) or None,
         max(
@@ -673,7 +674,14 @@ def create_router(context):
         "/api/streamelements/description",
         "/pane/{kind}",
     }
-    router = APIRouter(lifespan=app.router.lifespan_context)
+
+    @asynccontextmanager
+    async def lifespan(host):
+        with access_log(getattr(context, "drive", None)):
+            async with app.router.lifespan_context(host):
+                yield
+
+    router = APIRouter(lifespan=lifespan)
     router.routes.extend(
         route for route in app.router.routes if route.path not in excluded
     )
@@ -697,6 +705,11 @@ def create_router(context):
         ("cycv", "/api/ssim_data"),
         ("cynthia-twitch", "/api/inputs"),
     ]
+    router.cynthia_web_config_paths = (
+        "cystream.delay_ms",
+        "obsfeed.delay_ms",
+        "obs.overlay_lag_ms",
+    )
     return router
 
 
@@ -704,6 +717,9 @@ class CYStream(ServiceDaemon):
     """Control capture streaming served by the shared web host."""
 
     CONFIG_SECTION = "cystream"
+    HOT_CONFIG_KEYS = ("fps", "height")
+    BOOT_CONFIG_PATHS = ("obsfeed.delay_ms",)
+    RELOADABLE = True
 
     async def initialize(self):
         self._web_settings = {

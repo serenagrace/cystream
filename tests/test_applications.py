@@ -7,6 +7,7 @@ import pytest
 from cynthia.bot.applications.tree import CommandTree
 from cynthia.plugins import Plugin, PluginManager
 from cynthia.utils.ipc import DaemonUnavailable
+from cynthia.utils.plugin_events import NoticeHandlers
 from discord import app_commands
 
 from cystream.applications import web_framerate, web_resolution
@@ -48,6 +49,7 @@ def test_media_commands_are_loaded_only_from_enabled_plugins():
     async def run():
         client = discord.Client(intents=discord.Intents.none())
         client.plugins = PluginManager()
+        client.daemon_notice_handlers = NoticeHandlers()
         tree = CommandTree(client)
         try:
             await tree.load_commands()
@@ -56,12 +58,16 @@ def test_media_commands_are_loaded_only_from_enabled_plugins():
                 for name in ("obs", "webstream", "twitch", "set_hunt")
             )
             client.plugins.active = {
-                "stream": Plugin("stream", "", applications=("cystream.applications",)),
-                "obs": Plugin("obs", "", applications=("cynthia_obs.applications",)),
-                "twitch": Plugin(
-                    "twitch", "", applications=("cynthia_twitch.applications",)
+                "cystream": Plugin(
+                    "cystream", "", applications=("cystream.applications",)
                 ),
-                "cv": Plugin("cv", "", applications=("cycv.applications",)),
+                "cynthia-obs": Plugin(
+                    "cynthia-obs", "", applications=("cynthia_obs.applications",)
+                ),
+                "cynthia-twitch": Plugin(
+                    "cynthia-twitch", "", applications=("cynthia_twitch.applications",)
+                ),
+                "cycv": Plugin("cycv", "", applications=("cycv.applications",)),
             }
             _, errors = await tree.load_commands()
             assert not errors
@@ -70,6 +76,7 @@ def test_media_commands_are_loaded_only_from_enabled_plugins():
                 for name in ("obs", "webstream", "twitch", "set_hunt")
             )
             assert tree.get_command("set_status") is not None
+            assert "cv.shiny" in client.daemon_notice_handlers
         finally:
             await client.close()
 

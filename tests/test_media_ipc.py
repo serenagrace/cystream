@@ -2,6 +2,7 @@ import asyncio
 import multiprocessing
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from cycapture.audio import AudioDaemon
@@ -18,10 +19,10 @@ class EmptyRing:
         return None
 
 
-def manager_for(manager, path, classes, settings=None, env=None):
+def manager_for(manager, path, classes, settings=None, env=None, registry=None):
     return SimpleNamespace(
         context=SimpleNamespace(
-            config=Config(settings or {}),
+            config=Config(settings or {}, registry=registry),
             env=Namespace(env or {}),
             args=Namespace({}),
             drive_path=None,
@@ -29,9 +30,11 @@ def manager_for(manager, path, classes, settings=None, env=None):
         uns=manager.Namespace(),
         namespaces=manager.dict(),
         pending_state={},
-        ring=EmptyRing(),
-        native_ring=EmptyRing(),
-        audio_ring=EmptyRing(),
+        resources={
+            "cycapture.video": EmptyRing(),
+            "cycapture.native": EmptyRing(),
+            "cycapture.audio": EmptyRing(),
+        },
         endpoints={
             cls.__name__: str(path / (cls.__name__ + ".sock")) for cls in classes
         },
@@ -59,8 +62,52 @@ def stop(daemons):
         daemon.close()
 
 
-def test_media_children_configure_and_restart_without_hardware(monkeypatch, tmp_path):
+def test_webrtc_configured_compares_snapshots_with_plugin_aliases(stream_registry):
+    previous = {"webrtc": {"enabled": False, "port": 8890}}
+    daemon = WebRTCDaemon.__new__(WebRTCDaemon)
+    daemon.context = SimpleNamespace(config=Config(previous, registry=stream_registry))
+    daemon._settings = previous
+    daemon.restart_worker = AsyncMock()
+
+    asyncio.run(daemon.configured(previous))
+    daemon.restart_worker.assert_not_awaited()
+
+    daemon.context.config.set("webrtc.port", 8891)
+    asyncio.run(daemon.configured(previous))
+    daemon.restart_worker.assert_awaited_once()
+
+
+def test_media_children_configure_and_restart_without_hardware(
+    monkeypatch, tmp_path, stream_registry
+):
     OBSFeedDaemon = pytest.importorskip("cynthia_obs.feed").OBSFeedDaemon
+    from pathlib import Path
+
+    import cynthia_obs
+    from cynthia.plugins import Plugin, PluginManager, read_manifest
+
+    obs_source = Path(cynthia_obs.__file__).resolve().parents[1]
+    manager = PluginManager()
+    if (obs_source / "pyproject.toml").exists():
+        obs = read_manifest(obs_source, Plugin("cynthia-obs", ""))
+    else:
+        obs = Plugin(
+            "cynthia-obs",
+            "",
+            config_defaults={"obsfeed": {}},
+            config_aliases={
+                "obs_feed": "obsfeed.enabled",
+                "obs_fps": "obsfeed.fps",
+                "obs_height": "obsfeed.height",
+            },
+            config_prefixes={"obs_feed_": "obsfeed."},
+        )
+    manager.active["cynthia-obs"] = obs
+    obs_registry = manager.settings_registry()
+    for key in ("sections", "environment", "permissions"):
+        stream_registry[key].extend(obs_registry[key])
+    for key in ("defaults", "aliases", "prefixes"):
+        stream_registry[key].update(obs_registry[key])
     monkeypatch.setattr("cycapture.audio.find_audio_device", lambda env: None)
     monkeypatch.setattr("cystream.webrtc.shutil.which", lambda name: None)
     classes = [AudioDaemon, OBSFeedDaemon, WebRTCDaemon]
@@ -70,6 +117,7 @@ def test_media_children_configure_and_restart_without_hardware(monkeypatch, tmp_
             tmp_path,
             classes,
             {"obsfeed": {"enabled": False}, "webrtc": {"enabled": True}},
+            registry=stream_registry,
         )
         daemons = [cls(dman) for cls in classes]
 
@@ -117,7 +165,9 @@ def test_media_children_configure_and_restart_without_hardware(monkeypatch, tmp_
             stop(daemons)
 
 
-def test_webrtc_child_requests_start_feed_without_shared_command(monkeypatch, tmp_path):
+def test_webrtc_child_requests_start_feed_without_shared_command(
+    monkeypatch, tmp_path, stream_registry
+):
     class FakeProcess:
         def __init__(self, *args, **kwargs):
             pass
@@ -141,7 +191,7 @@ def test_webrtc_child_requests_start_feed_without_shared_command(monkeypatch, tm
     workdir = tmp_path / "fake-mediamtx"
     workdir.mkdir()
     with multiprocessing.Manager() as manager:
-        dman = manager_for(manager, tmp_path, [WebRTCDaemon])
+        dman = manager_for(manager, tmp_path, [WebRTCDaemon], registry=stream_registry)
         monkeypatch.setattr("cystream.webrtc.shutil.which", lambda name: "fake")
         monkeypatch.setattr(
             "cystream.webrtc.tempfile.mkdtemp", lambda **kwargs: str(workdir)

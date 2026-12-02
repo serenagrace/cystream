@@ -12,10 +12,10 @@ import urllib.request
 from pathlib import Path
 
 from cycapture.encoder import Feed
+from cycapture.streamcfg import setting
 from cynthia.daemons.daemon import Daemon
 from cynthia.utils.config import Config
 from cynthia.utils.log import get_logger
-from cynthia.utils.streamcfg import setting
 
 WEB_NICE = 15
 logger = get_logger(__name__, logging.INFO)
@@ -70,6 +70,7 @@ class WebRTCDaemon(Daemon):
     IPC_SERVICE = True
     WORKER_IPC = True
     CONFIG_SECTION = "webrtc"
+    BOOT_CONFIG_PATHS = ("cystream.delay_ms",)
 
     @staticmethod
     def feed_arguments(config):
@@ -229,9 +230,7 @@ class WebRTCDaemon(Daemon):
         super().__init__(
             dman,
             *self.feed_arguments(config),
-            ring=True,
-            audio_ring=True,
-            native_ring=True,
+            resources=("cycapture.video", "cycapture.audio", "cycapture.native"),
         )
         self.loop = loop
         self.start()
@@ -270,7 +269,10 @@ class WebRTCDaemon(Daemon):
         return {"restarted": True}
 
     async def configured(self, previous):
-        if self.feed_arguments(Config(previous)) != self.worker_arguments():
+        if (
+            self.feed_arguments(Config(previous, registry=self.context.config.registry))
+            != self.worker_arguments()
+        ):
             await self.restart_worker()
         supported = {
             "enabled",

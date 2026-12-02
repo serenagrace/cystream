@@ -12,15 +12,23 @@ from cynthia.utils.ipc import DaemonOperationError
 from cynthia.utils.namespace import Namespace
 
 
-def test_stream_plugin_uses_shared_host_and_recovers(tmp_path, monkeypatch):
+def test_stream_plugin_uses_shared_host_and_recovers(
+    tmp_path, monkeypatch, stream_registry
+):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     monkeypatch.setattr(dman_module, "_core_modules", lambda *args, **kwargs: [])
     monkeypatch.setattr(
         dman_module.DMan,
-        "_create_frame_rings",
-        lambda self: (Mock(), Mock(), Mock()),
+        "_create_resources",
+        lambda self: self.resources.update(
+            {
+                "cycapture.video": Mock(),
+                "cycapture.native": Mock(),
+                "cycapture.audio": Mock(),
+            }
+        ),
     )
     plugins = PluginManager(tmp_path / "plugins.toml")
     plugins.active = {
@@ -34,7 +42,7 @@ def test_stream_plugin_uses_shared_host_and_recovers(tmp_path, monkeypatch):
         ),
     }
     context = SimpleNamespace(
-        config=Config({"web": {"port": port}}),
+        config=Config({"web": {"port": port}}, registry=stream_registry),
         env=Namespace(),
         args=Namespace(),
         drive_path=None,

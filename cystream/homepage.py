@@ -5,7 +5,7 @@ import threading
 import time
 
 import cv2
-from cynthia.utils.streamcfg import shows_no_signal
+from cycapture.streamcfg import shows_no_signal
 from fastapi import HTTPException, Response
 
 CAPTURE_MAX_AGE_S = 5

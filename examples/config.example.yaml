@@ -1,0 +1,13 @@
+# Merge these plugin settings into Cynthia config.yaml.
+cystream:
+  fps: 30
+  height: 720
+  delay_ms: 1000
+webrtc:
+  enabled: true
+  port: 8889
+  media_port: 8189
+  api_port: 9997
+  ingest_port: 5100
+  bitrate: 8M
+  hosts: []
