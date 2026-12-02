@@ -8,8 +8,31 @@ CyAPI, CyCV, and Cynthia Twitch are optional.
 
 ## Installation
 
-Install a Cynthia build with the shared plugin web host, then list both
-plugins in `plugins.toml`:
+Install FFmpeg:
+
+```bash
+# Debian / Ubuntu
+sudo apt install ffmpeg
+
+# Arch Linux
+sudo pacman -S ffmpeg
+```
+
+WebRTC additionally needs an NVIDIA GPU and driver and FFmpeg with
+`h264_nvenc`. Download the matching Linux archive from
+[MediaMTX releases](https://github.com/bluenviron/mediamtx/releases), extract
+it, and install the executable:
+
+```bash
+sudo install -m 755 mediamtx /usr/local/bin/mediamtx
+mediamtx --version
+```
+
+MediaMTX is optional; without it the viewer falls back to MJPEG. Cynthia
+starts MediaMTX itself, so do not start a separate service. See
+[CyCapture](https://github.com/serenagrace/cycapture) for capture dependencies.
+
+Install Cynthia with Python 3.11, then list both plugins in `plugins.toml`:
 
 ```toml
 [[plugins]]
@@ -26,12 +49,5 @@ restart Cynthia. The host listens on localhost only when a plugin registers
 routes. Set `web.port` or `web.plugins.cystream.port` in `config.yaml` to
 change its default port 8000. `/video_feed` serves the viewer; optional SSIM
 requires both CyAPI and CyCV.
-
-Python 3.11 and FFmpeg are required. MediaMTX is optional; when unavailable,
-the video page falls back to MJPEG. For development, install `.[dev]`, run
-`pre-commit install`, and run `python -m pytest`.
-
-To bump the package version, run `python bin/bump_version.py patch` (or
-`minor`, `major`, or an explicit `X.Y.Z`); add `--dry-run` to preview it.
 
 Licensed under GPL-3.0-or-later; see [LICENSE](LICENSE).
