@@ -1,5 +1,8 @@
 # CyStream
 
+[![Cynthia](https://img.shields.io/github/v/release/serenagrace/cynthia?label=Cynthia)](https://github.com/serenagrace/cynthia)
+[![Tests](https://github.com/serenagrace/cystream/actions/workflows/tests.yml/badge.svg)](https://github.com/serenagrace/cystream/actions/workflows/tests.yml)
+
 Local MJPEG and WebRTC capture streaming for Cynthia. CyCapture is required;
 CyAPI, CyCV, and Cynthia Twitch are optional.
 
