@@ -74,3 +74,93 @@ def test_media_commands_are_loaded_only_from_enabled_plugins():
             await client.close()
 
     asyncio.run(run())
+
+
+def test_web_video_commands_apply_through_cystream_before_persisting():
+    import asyncio
+
+    from cystream.applications import web_framerate, web_resolution
+
+    class ReadOnlyState:
+        def __setattr__(self, key, value):
+            raise AssertionError("Bot must not write stream snapshots")
+
+    class Config(dict):
+        def set(self, key, value):
+            self[key] = value
+
+    calls = []
+
+    async def request(peer, operation, **arguments):
+        calls.append(("request", peer, operation, arguments))
+
+    async def defer(**kwargs):
+        calls.append(("defer", kwargs))
+
+    async def respond(content, **kwargs):
+        calls.append(("response", content, kwargs))
+
+    async def followup(content, **kwargs):
+        calls.append(("followup", content, kwargs))
+
+    config = Config()
+    interaction = SimpleNamespace(
+        client=SimpleNamespace(
+            dman=SimpleNamespace(uns=ReadOnlyState(), request=request), config=config
+        ),
+        response=SimpleNamespace(send_message=respond, defer=defer),
+        followup=SimpleNamespace(send=followup),
+    )
+    asyncio.run(web_framerate.callback(interaction, 24))
+    asyncio.run(web_resolution.callback(interaction, 480))
+    assert calls[0:2] == [
+        ("defer", {"thinking": True}),
+        ("request", "CYStream", "settings", {"web_fps": 24}),
+    ]
+    assert calls[2][0] == "followup" and "24 fps" in calls[2][1]
+    assert calls[3:5] == [
+        ("defer", {"thinking": True}),
+        ("request", "CYStream", "settings", {"web_height": 480}),
+    ]
+    assert calls[5][0] == "followup" and "480p" in calls[5][1]
+    assert config == {"web_fps": 24, "web_height": 480}
+
+    calls.clear()
+    asyncio.run(web_framerate.callback(interaction))
+    asyncio.run(web_resolution.callback(interaction))
+    assert len(calls) == 2
+    assert all(
+        call[0] == "response" and call[2] == {"ephemeral": True} for call in calls
+    )
+    assert "Web frame rate" in calls[0][1]
+    assert "Web resolution" in calls[1][1]
+
+
+@pytest.mark.parametrize(
+    "command_name,value", [("web_framerate", 24), ("web_resolution", 480)]
+)
+def test_web_video_command_defers_before_service_failure(command_name, value):
+    import asyncio
+
+    from cynthia.utils.ipc import DaemonUnavailable
+    from discord import app_commands
+
+    from cystream import applications as stream
+
+    calls = []
+
+    async def defer(**kwargs):
+        calls.append("defer")
+
+    async def request(*args, **kwargs):
+        calls.append("request")
+        raise DaemonUnavailable("offline")
+
+    interaction = SimpleNamespace(
+        client=SimpleNamespace(dman=SimpleNamespace(request=request), config=Mock()),
+        response=SimpleNamespace(defer=defer),
+    )
+    with pytest.raises(app_commands.CheckFailure, match="offline"):
+        asyncio.run(getattr(stream, command_name).callback(interaction, value))
+    assert calls == ["defer", "request"]
+    interaction.client.config.set.assert_not_called()
