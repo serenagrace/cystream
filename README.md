@@ -35,14 +35,12 @@ starts MediaMTX itself, so do not start a separate service. See
 Install Cynthia with Python 3.11, then list both plugins in `plugins.toml`:
 
 ```toml
-[[plugins]]
-name = "cycapture"
-repository = "https://github.com/serenagrace/cycapture.git"
-
-[[plugins]]
-name = "cystream"
-repository = "https://github.com/serenagrace/cystream.git"
+plugins = ["serenagrace/cycapture", "serenagrace/cystream"]
 ```
+
+Shorthand requires Cynthia 2.0.3 or later. Merge entries into your existing
+`plugins` array. Older hosts require explicitly named `[[plugins]]`
+entries with full GitHub URLs.
 
 Install plugins as the non-root owner of Cynthia's virtual environment and
 restart Cynthia. The host listens on localhost only when a plugin registers
