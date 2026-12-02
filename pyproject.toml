@@ -28,6 +28,7 @@ config_prefixes = { "cystream_" = "cystream.", "webrtc_" = "webrtc." }
 api = 1
 name = "cystream"
 requires = ["cycapture"]
+dependency_repositories = { cycapture = "serenagrace/cycapture" }
 applications = ["cystream.applications"]
 daemons = ["cystream.stream:CYStream", "cystream.webrtc:WebRTCDaemon"]
 cogs = []

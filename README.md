@@ -42,6 +42,10 @@ Shorthand requires Cynthia 2.0.3 or later. Merge entries into your existing
 `plugins` array. Older hosts require explicitly named `[[plugins]]`
 entries with full GitHub URLs.
 
+Cynthia 2.0.4 or later can resolve required plugins from their
+`dependency_repositories` metadata. On older hosts, list each required
+plugin explicitly as shown above.
+
 Install plugins as the non-root owner of Cynthia's virtual environment and
 restart Cynthia. The host listens on localhost only when a plugin registers
 routes. Set `web.port` or `web.plugins.cystream.port` in `config.yaml` to
