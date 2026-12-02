@@ -28,4 +28,7 @@ Python 3.11 and FFmpeg are required. MediaMTX is optional; when unavailable,
 the video page falls back to MJPEG. For development, install `.[dev]`, run
 `pre-commit install`, and run `python -m pytest`.
 
+To bump the package version, run `python bin/bump_version.py patch` (or
+`minor`, `major`, or an explicit `X.Y.Z`); add `--dry-run` to preview it.
+
 Licensed under GPL-3.0-or-later; see [LICENSE](LICENSE).
