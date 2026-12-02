@@ -50,4 +50,11 @@ routes. Set `web.port` or `web.plugins.cystream.port` in `config.yaml` to
 change its default port 8000. `/video_feed` serves the viewer; optional SSIM
 requires both CyAPI and CyCV.
 
+## Development
+
+Install the Python 3.11 development dependencies, then run
+`env/bin/pre-commit install --install-hooks` to enable formatting checks on
+commits and pushes. Activate `env` before running `bin/black.sh` to format the
+project.
+
 Licensed under GPL-3.0-or-later; see [LICENSE](LICENSE).
