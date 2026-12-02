@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cystream"
+version = "0.1.0"
+description = "Capture streaming and WebRTC for Cynthia"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "cynthia>=1.10.2,<2",
+    "cycapture>=0.1.0,<1",
+    "fastapi",
+    "uvicorn",
+    "opencv-python-headless<5.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "black", "isort", "pre-commit", "httpx"]
+
+[tool.cynthia.plugin]
+api = 1
+name = "cystream"
+requires = ["cycapture"]
+applications = ["cystream.applications"]
+daemons = ["cystream.stream:CYStream", "cystream.webrtc:WebRTCDaemon"]
+cogs = []
+replaces = ["CYStream", "WebRTCDaemon"]
+web = ["cystream.stream:create_router"]
+
+[tool.setuptools.package-data]
+cystream = ["site/html/*.html", "site/static/*"]
+
+[tool.setuptools.packages.find]
+include = ["cystream*"]
+
+[tool.isort]
+profile = "black"
+py_version = 311
+
+[tool.black]
+target-version = ["py311"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

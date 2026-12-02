@@ -1,0 +1,1 @@
+"""Capture streaming for Cynthia."""

@@ -1,0 +1,64 @@
+import asyncio
+import socket
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import httpx
+from cynthia.daemons import dman as dman_module
+from cynthia.plugins import Plugin, PluginManager
+from cynthia.utils.config import Config
+from cynthia.utils.namespace import Namespace
+
+
+def test_stream_plugin_uses_shared_host_and_recovers(tmp_path, monkeypatch):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    monkeypatch.setattr(dman_module, "_core_modules", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        dman_module.DMan,
+        "_create_frame_rings",
+        lambda self: (Mock(), Mock(), Mock()),
+    )
+    plugins = PluginManager(tmp_path / "plugins.toml")
+    plugins.active = {
+        "cycapture": Plugin("cycapture", ""),
+        "cystream": Plugin(
+            "cystream",
+            "",
+            requires=("cycapture",),
+            daemons=("cystream.stream:CYStream",),
+            web=("cystream.stream:create_router",),
+        ),
+    }
+    context = SimpleNamespace(
+        config=Config({"web": {"port": port}}),
+        env=Namespace(),
+        args=Namespace(),
+        drive_path=None,
+        plugins=plugins,
+    )
+    manager = dman_module.DMan(context)
+
+    async def run():
+        try:
+            await manager.start_services()
+            status = await manager.request("CYStream", "status")
+            assert status["serving"] is True
+            assert (await manager.request("CYStream", "settings", web_fps=24))[
+                "web_fps"
+            ] == 24
+            async with httpx.AsyncClient() as client:
+                url = f"http://127.0.0.1:{port}/video_feed"
+                assert (await client.get(url)).status_code == 200
+                assert (await manager.request("CYStream", "recover", timeout=25))[
+                    "serving"
+                ]
+                assert (await client.get(url)).status_code == 200
+        finally:
+            await manager.stop_daemons()
+
+    asyncio.run(run())
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
