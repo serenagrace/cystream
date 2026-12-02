@@ -4,9 +4,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
+import pytest
 from cynthia.daemons import dman as dman_module
 from cynthia.plugins import Plugin, PluginManager
 from cynthia.utils.config import Config
+from cynthia.utils.ipc import DaemonOperationError
 from cynthia.utils.namespace import Namespace
 
 
@@ -48,6 +50,17 @@ def test_stream_plugin_uses_shared_host_and_recovers(tmp_path, monkeypatch):
             assert (await manager.request("CYStream", "settings", web_fps=24))[
                 "web_fps"
             ] == 24
+            result = await manager.request(
+                "CYStream",
+                "configure",
+                settings={"cystream": {"fps": 15, "height": 480, "delay_ms": 1500}},
+                revision=1,
+            )
+            assert result["revision"] == 1
+            status = await manager.request("CYStream", "status")
+            assert (status["web_fps"], status["web_height"]) == (15, 480)
+            with pytest.raises(DaemonOperationError):
+                await manager.request("CYStream", "settings", web_fps=999)
             async with httpx.AsyncClient() as client:
                 url = f"http://127.0.0.1:{port}/video_feed"
                 assert (await client.get(url)).status_code == 200

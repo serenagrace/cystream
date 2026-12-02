@@ -17,6 +17,49 @@ from fastapi.testclient import TestClient
 from cystream.stream import create_app, spoken_duration
 
 
+def test_web_webrtc_routes_request_feed_over_ipc(tmp_path, monkeypatch):
+    from cynthia.utils.ipc import DaemonUnavailable
+
+    from cystream import stream
+
+    calls = []
+    unavailable = False
+
+    async def request(peer, operation, **kwargs):
+        calls.append((peer, operation, kwargs))
+        if unavailable:
+            raise DaemonUnavailable("WebRTC offline")
+        return {"requested": True}
+
+    class Answer:
+        status = 201
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self):
+            return b"answer"
+
+    monkeypatch.setattr(stream.urllib.request, "urlopen", lambda *a, **k: Answer())
+    uns = SimpleNamespace(webrtc_ready=True)
+    app = create_app(
+        Drive(tmp_path), SimpleNamespace(run=True), uns, None, peer_request=request
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/webrtc").json() == {"enabled": True}
+        response = client.post("/api/whep", content=b"offer")
+        assert (response.status_code, response.content) == (201, b"answer")
+        unavailable = True
+        assert client.get("/api/webrtc").json() == {"enabled": False}
+        assert client.post("/api/whep", content=b"offer").status_code == 503
+    assert calls == [("WebRTCDaemon", "request_feed", {"timeout": 2})] * 4
+    assert not hasattr(uns, "webrtc_requested")
+
+
 def test_stream_router_shares_host_with_optional_status_provider(tmp_path):
     async def run():
         with socket.socket() as sock:
