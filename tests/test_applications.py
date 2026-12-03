@@ -9,8 +9,33 @@ from cynthia.plugins import Plugin, PluginManager
 from cynthia.utils.ipc import DaemonUnavailable
 from cynthia.utils.plugin_events import NoticeHandlers
 from discord import app_commands
+from host_support import cynthia_host, cynthia_ipc
 
 from cystream.applications import web_framerate, web_resolution
+
+
+@pytest.mark.parametrize(
+    "command,value,key",
+    [(web_framerate, 24, "web_fps"), (web_resolution, 480, "web_height")],
+)
+def test_stream_setting_uses_real_host_and_ipc(
+    cynthia_host, cynthia_ipc, command, value, key
+):
+    async def run():
+        settings = AsyncMock(return_value={})
+        async with cynthia_host() as bot:
+            async with cynthia_ipc(bot, {"CYStream": {"settings": settings}}):
+                interaction = SimpleNamespace(
+                    client=bot,
+                    response=SimpleNamespace(defer=AsyncMock()),
+                    followup=SimpleNamespace(send=AsyncMock()),
+                )
+                await command.callback(interaction, value)
+                assert bot.config.get(key) == value
+                settings.assert_awaited_once_with(**{key: value})
+                interaction.followup.send.assert_awaited_once()
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize(
