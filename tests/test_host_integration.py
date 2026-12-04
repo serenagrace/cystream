@@ -33,10 +33,16 @@ def test_stream_plugin_uses_shared_host_and_recovers(
     plugins = PluginManager(tmp_path / "plugins.toml")
     plugins.active = {
         "cycapture": Plugin("cycapture", ""),
+        "cyapi": Plugin(
+            "cyapi",
+            "",
+            daemons=("cyapi.web_service:WebHostDaemon",),
+            web=("cyapi.routes:create_router",),
+        ),
         "cystream": Plugin(
             "cystream",
             "",
-            requires=("cycapture",),
+            requires=("cycapture", "cyapi"),
             daemons=("cystream.stream:CYStream",),
             web=("cystream.stream:create_router",),
         ),

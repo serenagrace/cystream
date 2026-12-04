@@ -5,9 +5,9 @@ import sys
 from types import ModuleType, SimpleNamespace
 
 import httpx
+from cyapi.web_service import WebHostDaemon
 from cynthia.utils.config import Config
 from cynthia.utils.drive import Drive
-from cynthia.web_service import WebHostDaemon
 from fastapi import APIRouter
 
 

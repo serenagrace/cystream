@@ -135,9 +135,6 @@ def app_version():
 def render_page(name, *, shared_host=False):
     """Read a site page, inlining the shared controller pad and the version."""
     html = (SITE_DIR / "html" / name).read_text()
-    if not shared_host:
-        for owner in ("cyapi", "cycv", "cynthia-twitch"):
-            html = html.replace(f"/__cynthia/{owner}", "")
     html = html.replace("<!--VERSION-->", app_version())
     return html.replace("<!--PAD-->", (SITE_DIR / "html" / "pad.html").read_text())
 
@@ -699,12 +696,19 @@ def create_router(context):
         router.add_api_route(
             f"/pane/{kind}", pane_for(kind), response_class=HTMLResponse
         )
-    router.cynthia_web_imports = [
+    active = getattr(context, "active_plugins", set())
+    router.cynthia_web_required_routes = [
         ("cyapi", "/api/user_status"),
         ("cyapi", "/api/activity_stats"),
-        ("cycv", "/api/ssim_data"),
-        ("cynthia-twitch", "/api/inputs"),
     ]
+    if "cycv" in active and config.get("cycv.api_enabled", True):
+        router.cynthia_web_required_routes.append(("cycv", "/api/ssim_data"))
+    if "cynx" in active and config.get("cynx.api_enabled", True):
+        router.cynthia_web_required_routes.append(("cynx", "/api/inputs"))
+    if "cynthia-twitch" in active and config.get("twitch.api_enabled", True):
+        router.cynthia_web_required_routes.append(
+            ("cynthia-twitch", "/api/twitch_chat")
+        )
     router.cynthia_web_config_paths = (
         "cystream.delay_ms",
         "obsfeed.delay_ms",

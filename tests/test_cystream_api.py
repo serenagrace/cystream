@@ -1,20 +1,194 @@
 import asyncio
 import json
+import os
+import re
+import shutil
 import socket
+import subprocess
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from cyapi.web import WebHost
+from cynthia.daemons.service import ServiceContext
 from cynthia.utils.config import Config
 from cynthia.utils.drive import Drive
 from cynthia.utils.namespace import Namespace
-from cynthia.web import WebHost
 from fastapi import APIRouter
+from fastapi.responses import HTMLResponse, Response
 from fastapi.testclient import TestClient
+from host_support import cynthia_host
 
 from cystream.stream import create_app, spoken_duration
+
+
+@pytest.mark.parametrize("listener_count", [1, 2])
+def test_viewer_renders_plugin_data_through_web_host(
+    tmp_path, cynthia_host, listener_count
+):
+    pytest.importorskip("cyapi")
+    pytest.importorskip("cycv")
+    pytest.importorskip("cynthia_twitch")
+    pytest.importorskip("cynx.routes")
+    browser = next(
+        (
+            found
+            for name in ("chromium", "chromium-browser", "google-chrome")
+            if (found := shutil.which(name))
+        ),
+        None,
+    )
+    if browser is None:
+        if os.environ.get("CI"):
+            pytest.fail(
+                "A Chromium browser is required for the viewer integration test"
+            )
+        pytest.skip("A Chromium browser is required for the viewer integration test")
+
+    async def run():
+        drive = tmp_path / "drive"
+        drive.mkdir()
+        (drive / "user_status.json").write_text(
+            json.dumps(
+                {"name": "Example Game", "details": "Hunting", "state": "42 encounters"}
+            )
+        )
+        (drive / "activity_stats.json").write_text(
+            json.dumps({"bot_started": int(time.time() * 1000) - 10000})
+        )
+        sockets = [socket.socket() for _ in range(listener_count)]
+        try:
+            for sock in sockets:
+                sock.bind(("127.0.0.1", 0))
+            ports = [sock.getsockname()[1] for sock in sockets]
+        finally:
+            for sock in sockets:
+                sock.close()
+        async with cynthia_host({"bot": {"drive_path": str(drive)}}) as bot:
+            context = ServiceContext(
+                bot.config.dict(),
+                bot.env.dict(),
+                bot.args.dict(),
+                bot._context.drive_path,
+                {},
+                {},
+                SimpleNamespace(
+                    ssim_scores=[("example_scene", 0.99)],
+                    pressed_buttons=["A"],
+                    status_snapshot={
+                        "user_status": {
+                            "name": "Example Game",
+                            "details": "Hunting",
+                            "state": "42 encounters",
+                        },
+                        "activity_stats": {
+                            "bot_started": int(time.time() * 1000) - 10000
+                        },
+                    },
+                ),
+                {},
+                "WebHost",
+                config_registry=bot.config.registry,
+            )
+            context.namespace = SimpleNamespace(run=True)
+            context.active_plugins = {
+                "cystream",
+                "cyapi",
+                "cycv",
+                "cynthia-twitch",
+                "cynx",
+            }
+            host = WebHost(ports)
+            for owner, export in zip(
+                ("cystream", "cyapi", "cycv", "cynthia-twitch", "cynx"),
+                (
+                    "cystream.stream:create_router",
+                    "cyapi.routes:create_router",
+                    "cycv.routes:create_router",
+                    "cynthia_twitch.routes:create_router",
+                    "cynx.routes:create_router",
+                ),
+            ):
+                host.register_exports(owner, [export], context)
+
+            app = host._servers[ports[0]].config.app
+
+            @app.middleware("http")
+            async def simulated_proxy(request, call_next):
+                if request.url.path.startswith("/__cynthia/"):
+                    return Response(status_code=404)
+                if request.url.path == "/api/stream_endpoint":
+                    return Response(status_code=204)
+                response = await call_next(request)
+                if request.url.path != "/video_feed":
+                    return response
+                body = b"".join([chunk async for chunk in response.body_iterator])
+                script = """
+                    <script>
+                    function openTestPanes() {
+                        if ($("ssim-toggle").hidden || $("input-toggle").hidden) return setTimeout(openTestPanes, 50);
+                        $("ssim-toggle").click();
+                        $("input-toggle").click();
+                    }
+                    openTestPanes();
+                    </script>
+                """
+                return HTMLResponse(
+                    body.decode().replace("</body>", script + "</body>")
+                )
+
+            await host.start()
+            try:
+                async with httpx.AsyncClient() as client:
+                    for port in ports:
+                        assert (
+                            await client.get(f"http://127.0.0.1:{port}/api/user_status")
+                        ).json()["name"] == "Example Game"
+                for path in (
+                    "/video_feed?transport=mjpeg",
+                    "/pane/status",
+                    "/pane/stats",
+                ):
+                    result = await asyncio.to_thread(
+                        subprocess.run,
+                        [
+                            browser,
+                            "--headless",
+                            "--disable-gpu",
+                            "--disable-dev-shm-usage",
+                            "--disable-background-networking",
+                            f"--user-data-dir={tmp_path / 'browser'}",
+                            "--virtual-time-budget=5000",
+                            "--dump-dom",
+                            f"http://127.0.0.1:{ports[0]}{path}",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=45,
+                        check=True,
+                    )
+                    page = result.stdout
+                    if path.startswith("/video_feed"):
+                        for element in ("status-pane", "ssim-toggle", "ssim-pane"):
+                            tag = re.search(rf'<[^>]+id="{element}"[^>]*>', page)
+                            assert tag and " hidden" not in tag.group()
+                        assert ">Example Game</div>" in page
+                        assert ">Hunting</div>" in page
+                        assert ">42</span>" in page
+                        assert ">example_scene</span>" in page
+                        assert re.search(r'class="pad-key on" id="A"', page)
+                    else:
+                        tag = re.search(r'<[^>]+id="card"[^>]*>', page)
+                        assert tag and " hidden" not in tag.group()
+                        assert "Example Game" in page
+                        assert "Hunting" in page
+                        assert "42" in page
+            finally:
+                await host.close()
+
+    asyncio.run(run())
 
 
 def test_web_webrtc_routes_request_feed_over_ipc(tmp_path, monkeypatch):
@@ -100,6 +274,7 @@ def test_optional_media_plugins_share_routes_without_overlap(tmp_path):
     pytest.importorskip("cyapi")
     pytest.importorskip("cycv")
     pytest.importorskip("cynthia_twitch")
+    pytest.importorskip("cynx.routes")
 
     async def run():
         with socket.socket() as sock:
@@ -113,7 +288,7 @@ def test_optional_media_plugins_share_routes_without_overlap(tmp_path):
             resources={},
             env=Namespace(),
             request=AsyncMock(),
-            active_plugins={"cystream", "cyapi", "cycv", "cynthia-twitch"},
+            active_plugins={"cystream", "cyapi", "cycv", "cynthia-twitch", "cynx"},
         )
         host = WebHost(port)
         for owner, export in (
@@ -121,6 +296,7 @@ def test_optional_media_plugins_share_routes_without_overlap(tmp_path):
             ("cyapi", "cyapi.routes:create_router"),
             ("cycv", "cycv.routes:create_router"),
             ("cynthia-twitch", "cynthia_twitch.routes:create_router"),
+            ("cynx", "cynx.routes:create_router"),
         ):
             host.register_exports(owner, [export], context)
         await host.start()
@@ -144,13 +320,14 @@ def test_optional_media_plugins_share_routes_without_overlap(tmp_path):
     asyncio.run(run())
 
 
-def test_stream_page_imports_optional_apis_from_separate_listeners(tmp_path):
+def test_stream_page_uses_same_api_routes_on_all_listeners(tmp_path):
     pytest.importorskip("cyapi")
     pytest.importorskip("cycv")
     pytest.importorskip("cynthia_twitch")
+    pytest.importorskip("cynx.routes")
 
     async def run():
-        sockets = [socket.socket() for _ in range(4)]
+        sockets = [socket.socket() for _ in range(2)]
         try:
             for sock in sockets:
                 sock.bind(("127.0.0.1", 0))
@@ -166,36 +343,38 @@ def test_stream_page_imports_optional_apis_from_separate_listeners(tmp_path):
             resources={},
             env=Namespace(),
             request=AsyncMock(),
-            active_plugins={"cystream", "cyapi", "cycv", "cynthia-twitch"},
+            active_plugins={"cystream", "cyapi", "cycv", "cynthia-twitch", "cynx"},
         )
-        host = WebHost(ports[0])
-        for port, owner, export in zip(
-            ports,
-            ("cystream", "cyapi", "cycv", "cynthia-twitch"),
+        host = WebHost(ports)
+        for owner, export in zip(
+            ("cystream", "cyapi", "cycv", "cynthia-twitch", "cynx"),
             (
                 "cystream.stream:create_router",
                 "cyapi.routes:create_router",
                 "cycv.routes:create_router",
                 "cynthia_twitch.routes:create_router",
+                "cynx.routes:create_router",
             ),
         ):
-            host.register_exports(owner, [export], context, port=port)
+            host.register_exports(owner, [export], context)
         await host.start()
         try:
             async with httpx.AsyncClient() as client:
-                base = f"http://127.0.0.1:{ports[0]}"
-                page = (await client.get(base + "/video_feed")).text
-                for path in (
-                    "/__cynthia/cyapi/api/user_status",
-                    "/__cynthia/cyapi/api/activity_stats",
-                    "/__cynthia/cycv/api/ssim_data",
-                    "/__cynthia/cynthia-twitch/api/inputs",
-                ):
-                    assert path in page
-                    assert (await client.get(base + path)).status_code == 200
-                for pane in ("status", "stats"):
-                    response = await client.get(base + "/pane/" + pane)
-                    assert "/__cynthia/cyapi/api/user_status" in response.text
+                for port in ports:
+                    base = f"http://127.0.0.1:{port}"
+                    page = (await client.get(base + "/video_feed")).text
+                    for path in (
+                        "/api/user_status",
+                        "/api/activity_stats",
+                        "/api/ssim_data",
+                        "/api/inputs",
+                    ):
+                        assert path in page
+                        assert (await client.get(base + path)).status_code == 200
+                    assert "/__cynthia/" not in page
+                    for pane in ("status", "stats"):
+                        response = await client.get(base + "/pane/" + pane)
+                        assert "/api/user_status" in response.text
         finally:
             await host.close()
 

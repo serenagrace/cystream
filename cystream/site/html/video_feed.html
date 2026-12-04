@@ -358,7 +358,7 @@
             <input id="volume" type="range" min="0" max="100" step="1" value="80" title="Volume" aria-label="Volume" hidden>
             <audio id="audio" preload="none"></audio>
 
-            <button class="toggle second" id="input-toggle" type="button" title="Show inputs" aria-label="Show inputs" aria-pressed="false">&#127918;</button>
+            <button class="toggle second" id="input-toggle" type="button" title="Show inputs" aria-label="Show inputs" aria-pressed="false" hidden>&#127918;</button>
 
 
             <div class="side" id="side">
@@ -409,6 +409,11 @@
         <script>
         const $ = (id) => document.getElementById(id);
         let activityStats = {};
+        async function pluginJson(url) {
+            const res = await fetch(url, { cache: "no-store" });
+            if (!res.ok) throw new Error(`Plugin API unavailable: ${res.status}`);
+            return await res.json();
+        }
 
         // Two largest units: "1d 16h", "1h 28m", "5:15", "45s"
         function formatDuration(ms) {
@@ -474,9 +479,7 @@
 
         async function updateStatus() {
             try {
-                const res = await fetch("/__cynthia/cyapi/api/user_status", { cache: "no-store" });
-                if (!res.ok) throw new Error(res.status);
-                renderStatus(await res.json());
+                renderStatus(await pluginJson("/api/user_status"));
             } catch (e) {
                 // Keep the last known status on transient failures
             }
@@ -484,9 +487,7 @@
 
         async function updateActivityStats() {
             try {
-                const res = await fetch("/__cynthia/cyapi/api/activity_stats", { cache: "no-store" });
-                if (!res.ok) throw new Error(res.status);
-                activityStats = await res.json();
+                activityStats = await pluginJson("/api/activity_stats");
                 tickStats();
             } catch (e) {
                 // Keep the last known stats on transient failures
@@ -658,9 +659,9 @@
         let ssimTimer = null;
         async function checkSsimAvailability() {
             try {
-                const res = await fetch("/__cynthia/cycv/api/ssim_data", { cache: "no-store" });
-                $("ssim-toggle").hidden = !res.ok;
-                if (!res.ok) $("ssim-pane").hidden = true;
+                const data = await pluginJson("/api/ssim_data");
+                if (!Array.isArray(data.scores)) throw new Error("Invalid SSIM data");
+                $("ssim-toggle").hidden = false;
             } catch (e) {
                 $("ssim-toggle").hidden = true;
                 $("ssim-pane").hidden = true;
@@ -670,9 +671,7 @@
         setInterval(checkSsimAvailability, 15000);
         async function updateSsim() {
             try {
-                const res = await fetch("/__cynthia/cycv/api/ssim_data?delayed=true", { cache: "no-store" });
-                if (!res.ok) throw new Error(res.status);
-                const data = await res.json();
+                const data = await pluginJson("/api/ssim_data?delayed=true");
                 const rows = $("ssim-rows");
                 rows.replaceChildren(...data.scores.map((s) => {
                     const row = document.createElement("div");
@@ -894,11 +893,25 @@
             padEls[el.id] = el;
         }
         let inputTimer = null;
+        let restoreInputs = true;
+        async function checkInputsAvailability() {
+            try {
+                const data = await pluginJson("/api/inputs");
+                if (!Array.isArray(data.pressed)) throw new Error("Invalid input data");
+                $("input-toggle").hidden = false;
+                if (restoreInputs) {
+                    restoreInputs = false;
+                    try { if (localStorage.getItem("showInputs") === "1") setInputsVisible(true); } catch (e) {}
+                }
+            } catch (e) {
+                $("input-toggle").hidden = true;
+                $("input-pane").hidden = true;
+                clearInterval(inputTimer);
+            }
+        }
         async function updateInputs() {
             try {
-                const res = await fetch("/__cynthia/cynthia-twitch/api/inputs?delayed=true", { cache: "no-store" });
-                if (!res.ok) throw new Error(res.status);
-                const pressed = new Set((await res.json()).pressed);
+                const pressed = new Set((await pluginJson("/api/inputs?delayed=true")).pressed);
                 for (const [name, el] of Object.entries(padEls)) {
                     el.classList.toggle("on", pressed.has(name));
                 }
@@ -921,7 +934,8 @@
             try { localStorage.setItem("showInputs", visible ? "1" : "0"); } catch (e) {}
         }
         $("input-toggle").addEventListener("click", () => setInputsVisible($("input-pane").hidden));
-        try { if (localStorage.getItem("showInputs") === "1") setInputsVisible(true); } catch (e) {}
+        checkInputsAvailability();
+        setInterval(checkInputsAvailability, 15000);
 
         refresh();
         setInterval(refresh, 3000);

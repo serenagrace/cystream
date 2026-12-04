@@ -29,11 +29,12 @@ jobs:
           gh release view "$CYNTHIA_RELEASE_TAG" --repo serenagrace/cynthia >/dev/null
           python -m pip install "cynthia @ git+https://github.com/serenagrace/cynthia.git@$CYNTHIA_RELEASE_TAG"
           python -m pip install "cycapture @ git+https://github.com/serenagrace/cycapture.git@master"
-          if [ "$PLUGINS" != base ]; then python -m pip install "cyapi @ git+https://github.com/serenagrace/cyapi.git@master"; fi
+          python -m pip install "cyapi @ git+https://github.com/serenagrace/cyapi.git@master"
           if [ "$PLUGINS" = full ]; then
             python -m pip install "cynthia-obs @ git+https://github.com/serenagrace/cynthia-obs.git@master"
             python -m pip install "cycv[cpu] @ git+https://github.com/serenagrace/cycv.git@master"
             python -m pip install "cynthia-twitch @ git+https://github.com/serenagrace/cynthia-twitch.git@master"
+            python -m pip install "cynx @ git+https://github.com/serenagrace/cynx.git@master"
           fi
           python -m pip install -e ".[dev]"
           python -m pip check
