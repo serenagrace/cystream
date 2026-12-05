@@ -167,8 +167,8 @@ def test_viewer_renders_plugin_data_through_web_host(
                         capture_output=True,
                         text=True,
                         timeout=45,
-                        check=True,
                     )
+                    assert result.returncode == 0, result.stderr
                     page = result.stdout
                     if path.startswith("/video_feed"):
                         for element in ("status-pane", "ssim-toggle", "ssim-pane"):
