@@ -35,7 +35,7 @@ def test_viewer_renders_plugin_data_through_web_host(
     browser = next(
         (
             found
-            for name in ("chromium", "chromium-browser", "google-chrome")
+            for name in ("google-chrome", "chromium", "chromium-browser")
             if (found := shutil.which(name))
         ),
         None,
